@@ -46,11 +46,11 @@ models.Base.metadata.create_all(bind=database.engine)
 
 
 # =====================================================
-# ATUALIZAÇÃO CONTROLADA DAS COLUNAS DE REGULAÇÃO
+# ATUALIZAÇÃO CONTROLADA DAS COLUNAS
 # =====================================================
 
 with database.engine.begin() as conn:
-    colunas_novas = [
+    colunas_regulacao = [
         ("paciente_nome", "VARCHAR"),
         ("unidade_origem", "VARCHAR"),
         ("unidade_destino", "VARCHAR"),
@@ -66,6 +66,11 @@ with database.engine.begin() as conn:
         ("acao_suas_vinculada", "VARCHAR"),
     ]
 
+    colunas_cidadao = [
+        ("data_nascimento", "DATE"),
+        ("peso_kg", "FLOAT"),
+    ]
+
     inspector = inspect(conn)
 
     if inspector.has_table("regulacao_itens"):
@@ -74,11 +79,26 @@ with database.engine.begin() as conn:
             for coluna in inspector.get_columns("regulacao_itens")
         }
 
-        for col_nome, col_tipo in colunas_novas:
+        for col_nome, col_tipo in colunas_regulacao:
             if col_nome not in colunas_existentes:
                 conn.execute(
                     text(
                         f"ALTER TABLE regulacao_itens "
+                        f"ADD COLUMN {col_nome} {col_tipo}"
+                    )
+                )
+
+    if inspector.has_table("cidadaos_perfil"):
+        colunas_cidadao_existentes = {
+            coluna["name"]
+            for coluna in inspector.get_columns("cidadaos_perfil")
+        }
+
+        for col_nome, col_tipo in colunas_cidadao:
+            if col_nome not in colunas_cidadao_existentes:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE cidadaos_perfil "
                         f"ADD COLUMN {col_nome} {col_tipo}"
                     )
                 )
@@ -549,11 +569,13 @@ def predict_adverse_event_cidadao(
         models.Triagem.paciente_nome == cidadao_obj.nome_completo
     ).all()
 
+    idade_segura = int(idade) if idade is not None else 55
+
     return ai_predictor.analisar_farmacovigilancia_cidadao(
         cidadao=cidadao_obj,
         medicamentos_app=medicamentos_app,
         prescricoes_farmacia=prescricoes_farmacia,
         automedicacoes=automedicacoes,
         triagens=triagens,
-        idade_estimada=idade
+        idade_estimada=idade_segura
     )
