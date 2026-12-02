@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 import json
 import re
-from typing import List
+from typing import List, Optional
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +14,18 @@ import models
 router = APIRouter()
 
 
+def _calcular_idade_anos(data_nascimento: Optional[date]) -> Optional[float]:
+    if not data_nascimento:
+        return None
+    if isinstance(data_nascimento, datetime):
+        data_nasc = data_nascimento.date()
+    else:
+        data_nasc = data_nascimento
+    hoje = date.today()
+    dias = (hoje - data_nasc).days
+    return max(dias / 365.25, 0.0)
+
+
 def _avaliar_seguranca_prescricao(
     payload: farmacia_schemas.ConferenciaPrescricaoRequest,
     db: Session,
@@ -22,6 +34,9 @@ def _avaliar_seguranca_prescricao(
     alergias_set = {a.strip().lower() for a in (payload.alergias_informadas or []) if a and a.strip()}
     meds_ativos_set = {m.strip().lower() for m in (payload.medicamentos_ativos or []) if m and m.strip()}
 
+    idade_anos = payload.idade_anos
+    peso_kg = payload.peso_kg
+
     if payload.cidadao_id:
         cidadao = (
             db.query(models.CidadaoPerfil)
@@ -29,6 +44,11 @@ def _avaliar_seguranca_prescricao(
             .first()
         )
         if cidadao:
+            if idade_anos is None:
+                idade_anos = _calcular_idade_anos(getattr(cidadao, "data_nascimento", None))
+            if peso_kg is None:
+                peso_kg = getattr(cidadao, "peso_kg", None)
+
             if cidadao.alergias:
                 for parte in re.split(r"[,;/|]+", cidadao.alergias):
                     if parte.strip():
@@ -65,18 +85,18 @@ def _avaliar_seguranca_prescricao(
         })
 
     # 2. Alerta volumétrico / pediátrico (ex.: solução oral em volume elevado para criança/lactente)
-    if payload.idade_anos is not None and payload.idade_anos < 12.0:
+    if idade_anos is not None and idade_anos < 12.0:
         if unidade in {"ml", "mls", "mililitro", "mililitros"} and dose is not None and dose > 5.0:
             alertas.append({
                 "codigo": "DOSE_VOLUMETRICA_PEDIATRICA_ALTA",
                 "severidade": "VERMELHO",
                 "mensagem": (
                     f"Dose volumétrica elevada ({dose} {payload.unidade_dose}) para paciente pediátrico "
-                    f"({payload.idade_anos:.1f} anos). Validar prescrição, concentração e cálculo por peso com o prescritor."
+                    f"({idade_anos:.1f} anos). Validar prescrição, concentração e cálculo por peso com o prescritor."
                 ),
                 "exige_acao_obrigatoria": True,
             })
-        elif payload.peso_kg is None:
+        elif peso_kg is None:
             alertas.append({
                 "codigo": "PESO_PEDIATRICO_NAO_INFORMADO",
                 "severidade": "AMARELO",
