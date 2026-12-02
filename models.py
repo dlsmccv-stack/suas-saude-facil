@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, ForeignKey, Text
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, ForeignKey, Text, Date, Float
 from sqlalchemy.orm import relationship
 from database import Base
 import datetime
@@ -61,6 +61,8 @@ class CidadaoPerfil(Base):
     id = Column(Integer, primary_key=True, index=True)
     nome_completo = Column(String, index=True)
     cpf = Column(String, unique=True, index=True)
+    data_nascimento = Column(Date, nullable=True)
+    peso_kg = Column(Float, nullable=True)
     tipo_sanguineo = Column(String)
     alergias = Column(String, nullable=True)
     condicoes_cronicas = Column(String, nullable=True)
