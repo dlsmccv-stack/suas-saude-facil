@@ -164,6 +164,28 @@ class MedicamentoItem(Base):
     dispensado = Column(Boolean, default=False)
     data_dispensacao = Column(DateTime, nullable=True)
 
+class ConferenciaFarmaceuticaLog(Base):
+    __tablename__ = "conferencias_farmaceuticas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    medicamento_item_id = Column(Integer, ForeignKey("medicamentos_farmacia.id"), nullable=True, index=True)
+    cidadao_id = Column(Integer, ForeignKey("cidadaos_perfil.id"), nullable=True, index=True)
+    qr_code_token = Column(String, index=True, nullable=True)
+
+    medicamento_nome = Column(String, nullable=False)
+    dosagem_ou_dose = Column(String, nullable=True)
+    posologia = Column(String, nullable=True)
+
+    severidade_geral = Column(String, default="VERDE")  # VERDE | AMARELO | VERMELHO
+    alertas_json = Column(Text, nullable=True)
+    status_conferencia = Column(String, default="PENDENTE_REVISAO")  # PENDENTE_REVISAO | PAUSADA_CONTATO_PRESCRITOR | APROVADA
+    farmaceutico_crf = Column(String, nullable=True)
+    justificativa_clinica = Column(Text, nullable=True)
+    fhir_medication_dispense_json = Column(Text, nullable=True)
+
+    criado_em = Column(DateTime, default=datetime.datetime.utcnow)
+    atualizado_em = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
 # ==========================================
 # QR CODE DE EMERGÊNCIA (INTEGRADO)
 # ==========================================
