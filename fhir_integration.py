@@ -523,6 +523,74 @@ def exportar_fhir_dispensacoes(cidadao_id: int, db: Session = Depends(database.g
     }
 
 
+def _exportar_fhir_conferencias_cidadao(cidadao_id: int, db: Session) -> List[Dict[str, Any]]:
+    if not hasattr(models, "ConferenciaFarmaceuticaLog"):
+        return []
+
+    conferencias = (
+        db.query(models.ConferenciaFarmaceuticaLog)
+        .filter(models.ConferenciaFarmaceuticaLog.cidadao_id == cidadao_id)
+        .all()
+    )
+
+    recursos_fhir: List[Dict[str, Any]] = []
+    for c in conferencias:
+        status_fhir = "completed" if c.status_conferencia == "APROVADA" else "on-hold"
+        resumo_alertas = c.alertas_json or "[]"
+        detalhes_texto = (
+            f"Conferência #{c.id} | Severidade: {c.severidade_geral} | "
+            f"Status: {c.status_conferencia} | CRF: {c.farmaceutico_crf or 'Pendente'} | "
+            f"Justificativa: {c.justificativa_clinica or 'Em análise'} | Alertas: {resumo_alertas}"
+        )
+
+        recurso: Dict[str, Any] = {
+            "resourceType": "MedicationDispense",
+            "id": f"conf-farm-{c.id}",
+            "meta": {
+                "profile": [RNDS_PROFILES["dispensacao"]],
+            },
+            "status": status_fhir,
+            "category": {
+                "text": f"Conferência Farmacêutica ({c.severidade_geral})"
+            },
+            "medicationCodeableConcept": {
+                "coding": [{"system": RNDS_NAMING_SYSTEMS["catmat"], "display": c.medicamento_nome}],
+                "text": c.medicamento_nome,
+            },
+            "subject": {
+                "reference": f"Patient/{cidadao_id}",
+            },
+            "whenHandedOver": (c.atualizado_em or c.criado_em or datetime.now(timezone.utc)).isoformat(),
+            "dosageInstruction": [
+                {
+                    "text": c.posologia or c.dosagem_ou_dose or "Conforme análise farmacêutica"
+                }
+            ],
+            "note": [{"text": detalhes_texto}],
+        }
+        recursos_fhir.append(recurso)
+
+    return recursos_fhir
+
+
+@router.get(
+    "/conferencias/{cidadao_id}",
+    summary="Exportar Conferências Farmacêuticas e Alertas de Segurança em FHIR R4",
+)
+def exportar_fhir_conferencias(cidadao_id: int, db: Session = Depends(database.get_db)):
+    cidadao = db.query(models.CidadaoPerfil).filter(models.CidadaoPerfil.id == cidadao_id).first()
+    if not cidadao:
+        raise HTTPException(status_code=404, detail="Cidadão não encontrado.")
+
+    recursos_fhir = _exportar_fhir_conferencias_cidadao(cidadao_id, db)
+    return {
+        "resourceType": "Bundle",
+        "type": "searchset",
+        "total": len(recursos_fhir),
+        "entry": [{"fullUrl": f"urn:uuid:{uuid.uuid4()}", "resource": r} for r in recursos_fhir],
+    }
+
+
 @router.get("/emergencia/{qr_token}", summary="Exportar Resumo Clínico de Emergência (QR Code) em FHIR Bundle Document R4")
 def exportar_fhir_emergencia_qrcode(qr_token: str, db: Session = Depends(database.get_db)):
     emergencia = db.query(models.EmergencyItem).filter(models.EmergencyItem.qr_code_token == qr_token).first()
@@ -716,6 +784,11 @@ def _montar_bundle_rnds_completo(cidadao_id: int, cnes: str, db: Session) -> Dic
     dispensacoes_bundle = exportar_fhir_dispensacoes(cidadao_id, db)
     entries.extend(dispensacoes_bundle["entry"])
 
+    for conf_res in _exportar_fhir_conferencias_cidadao(cidadao_id, db):
+        conf_uuid = str(uuid.uuid4())
+        entries.append({"fullUrl": f"urn:uuid:{conf_uuid}", "resource": conf_res})
+        refs_meds.append({"reference": f"urn:uuid:{conf_uuid}"})
+
     for auto in automedicacoes:
         auto_uuid = str(uuid.uuid4())
         entries.append({
@@ -849,7 +922,7 @@ def obter_token_rnds() -> str:
             )
     except RequestException as e:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=502,
             detail=f"Erro de conexão com o servidor de Auth da RNDS: {str(e)}"
         )
 
